@@ -1,0 +1,135 @@
+package com.treeforge.preview;
+
+import com.treeforge.generation.GeneratedTree;
+import com.treeforge.generation.TreeGenerator;
+import com.treeforge.generation.TreePreset;
+import com.treeforge.generation.TreeSettings;
+import com.treeforge.storage.TreePresetStorage;
+import net.minecraft.ChatFormatting;
+import net.minecraft.client.Minecraft;
+import net.minecraft.core.BlockPos;
+import net.minecraft.network.chat.Component;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.HitResult;
+
+import java.io.IOException;
+
+public final class TreePreviewController {
+    private static TreeGenerator generator;
+    private static TreeSettings settings = TreeSettings.defaultOak();
+    private static GeneratedTree tree;
+    private static BlockPos origin = BlockPos.ZERO;
+    private static int rotation;
+    private static boolean visible = true;
+
+    private TreePreviewController() {
+    }
+
+    public static void initialize(TreeGenerator treeGenerator) {
+        generator = treeGenerator;
+        regenerate(settings.seed());
+    }
+
+    public static TreeSettings settings() {
+        return settings;
+    }
+
+    public static GeneratedTree tree() {
+        return !visible || tree == null ? null : tree.rotated(rotation);
+    }
+
+    public static GeneratedTree currentTreeForSavingOrPlacement() {
+        return tree == null ? null : tree.rotated(rotation);
+    }
+
+    public static boolean isVisible() {
+        return visible;
+    }
+
+    public static void setVisible(boolean newVisible) {
+        visible = newVisible;
+        Minecraft client = Minecraft.getInstance();
+        Component message = Component.literal("Tree Forge preview " + (visible ? "shown." : "hidden."))
+            .withStyle(visible ? ChatFormatting.GREEN : ChatFormatting.YELLOW);
+        client.execute(() -> message(client, message));
+    }
+
+    public static BlockPos origin() {
+        return origin;
+    }
+
+    public static void updateSettings(TreeSettings newSettings) {
+        settings = newSettings;
+        regenerate(newSettings.seed());
+    }
+
+    public static void applyPreset(TreePreset preset) {
+        updateSettings(preset.settingsWithFreshSeed());
+        visible = true;
+    }
+
+    public static void reroll() {
+        updateSettings(settings.withSeed(System.nanoTime()));
+    }
+
+    public static void rotate() {
+        rotation = Math.floorMod(rotation + 1, 4);
+    }
+
+    public static void updateOriginFromCrosshair() {
+        Minecraft client = Minecraft.getInstance();
+        if (client.hitResult instanceof BlockHitResult blockHit && blockHit.getType() == HitResult.Type.BLOCK) {
+            origin = blockHit.getBlockPos().relative(blockHit.getDirection());
+        } else if (client.player != null) {
+            origin = client.player.blockPosition().relative(client.player.getDirection(), 4);
+        }
+    }
+
+    public static void savePreset() {
+        Minecraft client = Minecraft.getInstance();
+        try {
+            String fileName = TreePresetStorage.save(currentTreeForSavingOrPlacement(), settings);
+            message(client, Component.translatable("text.treeforge.message.saved", fileName).withStyle(ChatFormatting.GREEN));
+        } catch (IOException exception) {
+            message(client, Component.literal("Failed to save Tree Forge preset: " + exception.getMessage()).withStyle(ChatFormatting.RED));
+        }
+    }
+
+    public static void placeInIntegratedCreativeWorld() {
+        Minecraft client = Minecraft.getInstance();
+        if (client.player == null || !client.player.getAbilities().instabuild || client.level == null) {
+            message(client, Component.translatable("text.treeforge.message.place_creative_only").withStyle(ChatFormatting.RED));
+            return;
+        }
+
+        MinecraftServer server = client.getSingleplayerServer();
+        if (server == null) {
+            message(client, Component.translatable("text.treeforge.message.place_creative_only").withStyle(ChatFormatting.RED));
+            return;
+        }
+
+        ServerLevel level = server.getLevel(client.level.dimension());
+        GeneratedTree current = currentTreeForSavingOrPlacement();
+        if (level == null || current == null) {
+            return;
+        }
+
+        server.execute(() -> current.blocks().forEach((relative, state) ->
+            level.setBlock(origin.offset(relative), state, 3)));
+        message(client, Component.translatable("text.treeforge.message.placed", current.blocks().size()).withStyle(ChatFormatting.GREEN));
+    }
+
+    private static void regenerate(long seed) {
+        if (generator != null) {
+            tree = generator.generate(settings, seed);
+        }
+    }
+
+    private static void message(Minecraft client, Component message) {
+        if (client.player != null) {
+            client.player.sendSystemMessage(message);
+        }
+    }
+}

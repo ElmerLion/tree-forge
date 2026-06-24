@@ -1,0 +1,28 @@
+{
+  "schemaVersion": 1,
+  "id": "treeforge",
+  "version": "${version}",
+  "name": "Tree Forge",
+  "description": "Client-side procedural custom tree generator with curated presets, ghost previews, creative placement, and JSON preset export.",
+  "authors": ["ElmerLion"],
+  "contributors": ["ElmerLion"],
+  "license": "MIT",
+  "environment": "client",
+  "entrypoints": {
+    "client": [
+      "com.treeforge.TreeForgeClient"
+    ],
+    "modmenu": [
+      "com.treeforge.modmenu.TreeForgeModMenuApi"
+    ]
+  },
+  "depends": {
+    "fabricloader": ">=0.19.3",
+    "minecraft": "~26.1.2",
+    "java": ">=25",
+    "fabric-api": "*"
+  },
+  "suggests": {
+    "modmenu": "*"
+  }
+}
