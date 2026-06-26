@@ -2,8 +2,10 @@ package com.treeforge.generation;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
-import net.minecraft.util.RandomSource;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.CrossCollisionBlock;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.util.RandomSource;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -40,6 +42,8 @@ public final class OakTreeGenerator implements TreeGenerator {
         List<BranchTip> branchTips = generateBranches(settings, random, blocks, trunk);
         generateCanopy(settings, random, blocks, trunk, branchTips);
         generateRoots(settings, random, blocks);
+        reinforceOakFenceRuns(settings, blocks);
+        resolveBranchConnections(settings, blocks);
         cleanupFloatingLeaves(settings, blocks);
         return new GeneratedTree(blocks, metadata(blocks, settings, seed));
     }
@@ -120,7 +124,7 @@ public final class OakTreeGenerator implements TreeGenerator {
         startY = Math.min(Math.max(startY, crownBaseY - 2), Math.max(2, settings.height() - 2));
         int endY = Math.max(startY, settings.height() - 2);
         float heightScale = clamp(settings.height() / 10.0F, 0.55F, 1.45F);
-        float crownRadius = Math.max(1.5F, settings.crownWidth() * 0.34F * settings.canopySize());
+        float branchReach = Math.max(1.5F, settings.crownWidth() * 0.32F);
 
         for (int used = 0; used < branchBudget; used++) {
             float slot = branchBudget == 1 ? 0.65F : (used + random.nextFloat() * 0.55F) / Math.max(1.0F, branchBudget - 0.25F);
@@ -131,44 +135,60 @@ public final class OakTreeGenerator implements TreeGenerator {
             Direction side = random.nextBoolean() ? primary.getClockWise() : primary.getCounterClockWise();
             float normalizedY = y / (float) Math.max(1, settings.height() - 1);
             float lowerBranchBoost = 1.0F - smoothStep(normalizedY);
-            int length = Math.max(1, Math.round(crownRadius * settings.branchLength() * (0.55F + lowerBranchBoost * 0.55F) * heightScale * (0.85F + random.nextFloat() * 0.3F)));
+            int length = Math.max(1, Math.round(branchReach * settings.branchLength() * (0.55F + lowerBranchBoost * 0.55F) * heightScale * (0.85F + random.nextFloat() * 0.3F)));
             int sideStep = length > 3 && random.nextFloat() < 0.65F ? 1 + random.nextInt(Math.max(1, length - 1)) : -1;
             BlockPos current = trunk.get(y);
             float upwardStrength = settings.branchUpwardChance() * (1.0F - settings.branchAngle() / 110.0F);
 
             for (int step = 0; step < length; step++) {
                 float progress = (step + 1) / (float) Math.max(1, length);
-                current = current.relative(primary);
-                if (step >= sideStep) {
-                    current = current.relative(side);
-                }
+                Direction stepDirection = branchStepDirection(step, sideStep, primary, side);
+                BlockPos horizontalStep = current.relative(stepDirection);
 
+                BlockState branchState = branchStateForStep(settings, step, length);
+                blocks.put(horizontalStep, branchState);
+                current = horizontalStep;
+
+                int verticalDelta = 0;
                 float riseChance = upwardStrength * (1.0F - progress * 0.45F);
                 if (random.nextFloat() < riseChance || progress > 0.55F && random.nextFloat() < upwardStrength * 0.22F) {
-                    current = current.above();
+                    verticalDelta++;
                 }
                 if (progress > 0.62F && random.nextFloat() < settings.branchDroop() * progress * 0.85F) {
-                    current = current.below();
+                    verticalDelta--;
                 }
 
-                blocks.put(current, settings.logBlock());
+                if (verticalDelta != 0) {
+                    current = current.offset(0, verticalDelta, 0);
+                    blocks.put(current, settings.logBlock());
+                }
+
                 if (step < Math.max(1, length / 3) && settings.trunkThickness() >= 3 && random.nextFloat() < 0.35F) {
                     blocks.put(current.below(), settings.logBlock());
                 }
             }
 
-            int leafRadius = Math.max(1, Math.round((1.15F + settings.canopySize() * 0.65F) * clamp(settings.height() / 8.0F, 0.75F, 1.35F)));
+            int leafRadius = Math.max(1, Math.round((1.05F + leafClusterScale(settings) * 0.52F) * clamp(settings.height() / 8.0F, 0.75F, 1.35F)));
             tips.add(new BranchTip(current, leafRadius, normalizedY));
         }
 
         return tips;
     }
 
+    private static Direction branchStepDirection(int step, int sideStep, Direction primary, Direction side) {
+        if (step < sideStep) {
+            return primary;
+        }
+
+        int bendProgress = step - sideStep;
+        return bendProgress % 2 == 0 ? primary : side;
+    }
+
     private static void generateCanopy(TreeSettings settings, RandomSource random, Map<BlockPos, BlockState> blocks, List<BlockPos> trunk, List<BranchTip> branchTips) {
         generateCrownEnvelope(settings, random, blocks, trunk);
 
         BlockPos top = trunk.get(trunk.size() - 1);
-        int topRadius = Math.max(1, Math.round(settings.canopySize() * clamp(settings.height() / 8.0F, 0.75F, 1.4F)));
+        int topRadius = Math.max(1, Math.round(leafClusterScale(settings) * clamp(settings.height() / 8.0F, 0.75F, 1.4F)));
         addLeafCluster(blocks, settings, random, top.above(), topRadius, Math.max(1, topRadius), topRadius, 0.92F);
 
         for (BranchTip tip : branchTips) {
@@ -185,9 +205,9 @@ public final class OakTreeGenerator implements TreeGenerator {
             float t = random.nextFloat();
             int trunkIndex = Math.min(trunk.size() - 1, Math.max(0, settings.height() - 1 - random.nextInt(Math.max(1, crownHeight(settings)))));
             Direction direction = HORIZONTAL[(i + random.nextInt(HORIZONTAL.length)) % HORIZONTAL.length];
-            int offset = 1 + random.nextInt(Math.max(1, Math.round(settings.crownWidth() * 0.18F * settings.canopySize()) + 1));
+            int offset = 1 + random.nextInt(Math.max(1, Math.round(settings.crownWidth() * 0.16F * leafClusterScale(settings)) + 1));
             BlockPos center = trunk.get(trunkIndex).relative(direction, offset).above(t > 0.65F ? 1 : 0);
-            int radius = Math.max(1, Math.round(settings.canopySize() * (1.0F + random.nextFloat() * 0.45F)));
+            int radius = Math.max(1, Math.round(leafClusterScale(settings) * (0.95F + random.nextFloat() * 0.35F)));
             addLeafCluster(blocks, settings, random, center, radius, Math.max(1, radius - 1), radius, 0.75F);
         }
     }
@@ -195,11 +215,14 @@ public final class OakTreeGenerator implements TreeGenerator {
     private static void generateCrownEnvelope(TreeSettings settings, RandomSource random, Map<BlockPos, BlockState> blocks, List<BlockPos> trunk) {
         int crownHeight = crownHeight(settings);
         int crownBaseY = Math.max(1, settings.height() - crownHeight);
-        float crownRadius = Math.max(1.4F, settings.crownWidth() * 0.30F * settings.canopySize());
+        float crownRadius = Math.max(1.4F, settings.crownWidth() * 0.30F * leafClusterScale(settings) * settings.leafFluffiness());
+        float verticalSpread = clamp(settings.leafVerticalSpread(), 0.7F, 1.8F);
+        int undersideExtension = Math.max(0, Math.round((verticalSpread - 1.0F) * crownHeight * 0.55F));
+        int topExtension = Math.max(0, Math.round((verticalSpread - 1.0F) * crownHeight * 0.40F));
         BlockPos crownCenter = trunk.get(Math.min(trunk.size() - 1, crownBaseY + crownHeight / 2));
 
-        for (int y = crownBaseY - 1; y <= settings.height() + 1; y++) {
-            float vertical = (y - (crownBaseY + crownHeight * 0.48F)) / Math.max(1.0F, crownHeight * 0.62F);
+        for (int y = crownBaseY - 1 - undersideExtension; y <= settings.height() + 1 + topExtension; y++) {
+            float vertical = (y - (crownBaseY + crownHeight * 0.48F)) / Math.max(1.0F, crownHeight * 0.62F * verticalSpread);
             float layerScale = (float) Math.sqrt(Math.max(0.0F, 1.0F - vertical * vertical));
             int layerRadius = Math.max(1, Math.round(crownRadius * layerScale));
             for (int x = -layerRadius; x <= layerRadius; x++) {
@@ -211,7 +234,8 @@ public final class OakTreeGenerator implements TreeGenerator {
 
                     boolean edge = distance > 0.72D;
                     boolean lowUnderside = y <= crownBaseY + 1;
-                    if (lowUnderside && (distance > 0.68D || random.nextFloat() < 0.38F + settings.leafPruning() * 0.25F)) {
+                    float undersideAllowance = settings.leafFluffiness() > 1.0F ? 0.10F * (settings.leafFluffiness() - 1.0F) : 0.0F;
+                    if (lowUnderside && (distance > 0.68D + undersideAllowance || random.nextFloat() < 0.38F + settings.leafPruning() * 0.25F - undersideAllowance * 0.75F)) {
                         continue;
                     }
 
@@ -326,18 +350,23 @@ public final class OakTreeGenerator implements TreeGenerator {
     }
 
     private static void addLeafCluster(Map<BlockPos, BlockState> blocks, TreeSettings settings, RandomSource random, BlockPos center, int radiusX, int radiusY, int radiusZ, float densityScale) {
-        for (int x = -radiusX; x <= radiusX; x++) {
-            for (int y = -radiusY; y <= radiusY; y++) {
-                for (int z = -radiusZ; z <= radiusZ; z++) {
-                    double value = (x * x) / (double) Math.max(1, radiusX * radiusX)
-                        + (y * y) / (double) Math.max(1, radiusY * radiusY)
-                        + (z * z) / (double) Math.max(1, radiusZ * radiusZ);
+        int spreadX = Math.max(1, Math.round(radiusX * settings.leafFluffiness()));
+        int spreadY = Math.max(1, Math.round(radiusY * settings.leafVerticalSpread()));
+        int spreadZ = Math.max(1, Math.round(radiusZ * settings.leafFluffiness()));
+        float undersideReach = Math.max(0.0F, settings.leafVerticalSpread() - 1.0F);
+
+        for (int x = -spreadX; x <= spreadX; x++) {
+            for (int y = -spreadY; y <= spreadY; y++) {
+                for (int z = -spreadZ; z <= spreadZ; z++) {
+                    double value = (x * x) / (double) Math.max(1, spreadX * spreadX)
+                        + (y * y) / (double) Math.max(1, spreadY * spreadY)
+                        + (z * z) / (double) Math.max(1, spreadZ * spreadZ);
                     if (value > 1.0D) {
                         continue;
                     }
 
                     boolean edge = value > 0.70D;
-                    boolean flatBottom = y <= -radiusY + 1 && (edge || random.nextFloat() < 0.45F + settings.leafPruning() * 0.25F);
+                    boolean flatBottom = y <= -spreadY + 1 && (edge || random.nextFloat() < 0.45F + settings.leafPruning() * 0.25F - undersideReach * 0.12F);
                     if (flatBottom) {
                         continue;
                     }
@@ -425,7 +454,7 @@ public final class OakTreeGenerator implements TreeGenerator {
             for (int y = -radius; y <= radius; y++) {
                 for (int z = -radius; z <= radius; z++) {
                     BlockState state = blocks.get(pos.offset(x, y, z));
-                    if (isLog(settings, state)) {
+                    if (isWoodLike(settings, state)) {
                         return true;
                     }
                 }
@@ -442,10 +471,14 @@ public final class OakTreeGenerator implements TreeGenerator {
         return state != null && state.is(settings.logBlock().getBlock());
     }
 
+    private static boolean isWoodLike(TreeSettings settings, BlockState state) {
+        return isLog(settings, state) || state != null && state.is(Blocks.SPRUCE_FENCE);
+    }
+
     private static boolean isValid(GeneratedTree tree, TreeSettings settings) {
         return tree.logCount() >= settings.height()
             && tree.leafCount() >= Math.max(0, settings.height() * 2 * settings.leafDensity())
-            && tree.metadata().width() <= Math.max(10, settings.height() + Math.round(settings.canopySize() * 8.0F))
+            && tree.metadata().width() <= Math.max(10, settings.height() + Math.round(leafClusterScale(settings) * 8.0F))
             && tree.leafCount() <= tree.logCount() * 20;
     }
 
@@ -464,7 +497,7 @@ public final class OakTreeGenerator implements TreeGenerator {
             minZ = Math.min(minZ, pos.getZ());
             maxZ = Math.max(maxZ, pos.getZ());
 
-            if (entry.getValue().is(settings.logBlock().getBlock())) {
+            if (isWoodLike(settings, entry.getValue())) {
                 logs++;
             } else if (entry.getValue().is(settings.leafBlock().getBlock())) {
                 leaves++;
@@ -510,6 +543,114 @@ public final class OakTreeGenerator implements TreeGenerator {
         return clamped < 0.5F
             ? 2.0F * clamped * clamped
             : 1.0F - (float) Math.pow(-2.0F * clamped + 2.0F, 2.0D) * 0.5F;
+    }
+
+    private static float leafClusterScale(TreeSettings settings) {
+        return clamp(1.0F + (settings.canopySize() - 1.0F) * 0.45F, 0.65F, 1.70F);
+    }
+
+    private static BlockState branchStateForStep(TreeSettings settings, int step, int length) {
+        if (settings.style() != TreeStyle.OAK || length < 3) {
+            return settings.logBlock();
+        }
+
+        int fenceStartStep = Math.max(1, Math.round(length * 0.25F));
+        return step >= fenceStartStep ? Blocks.SPRUCE_FENCE.defaultBlockState() : settings.logBlock();
+    }
+
+    private static void reinforceOakFenceRuns(TreeSettings settings, Map<BlockPos, BlockState> blocks) {
+        if (settings.style() != TreeStyle.OAK) {
+            return;
+        }
+
+        Map<BlockPos, BlockState> additions = new LinkedHashMap<>();
+        for (Map.Entry<BlockPos, BlockState> entry : blocks.entrySet()) {
+            if (!entry.getValue().is(Blocks.SPRUCE_FENCE)) {
+                continue;
+            }
+
+            BlockPos pos = entry.getKey();
+            List<Direction> horizontalNeighbors = horizontalWoodNeighbors(settings, blocks, pos);
+            if (horizontalNeighbors.size() >= 2) {
+                continue;
+            }
+
+            if (horizontalNeighbors.size() == 1) {
+                tryAddFenceBridge(settings, blocks, additions, pos.relative(horizontalNeighbors.get(0).getOpposite()));
+                continue;
+            }
+
+            Direction hangingBridge = hangingFenceBridgeDirection(settings, blocks, pos);
+            if (hangingBridge != null) {
+                tryAddFenceBridge(settings, blocks, additions, pos.relative(hangingBridge));
+            }
+        }
+
+        for (Map.Entry<BlockPos, BlockState> addition : additions.entrySet()) {
+            blocks.put(addition.getKey(), addition.getValue());
+        }
+    }
+
+    private static void resolveBranchConnections(TreeSettings settings, Map<BlockPos, BlockState> blocks) {
+        if (settings.style() != TreeStyle.OAK) {
+            return;
+        }
+
+        Map<BlockPos, BlockState> resolved = new LinkedHashMap<>(blocks.size());
+        for (Map.Entry<BlockPos, BlockState> entry : blocks.entrySet()) {
+            BlockPos pos = entry.getKey();
+            BlockState state = entry.getValue();
+            if (state.is(Blocks.SPRUCE_FENCE)) {
+                state = state
+                    .setValue(CrossCollisionBlock.NORTH, connectsFenceTo(settings, blocks.get(pos.north())))
+                    .setValue(CrossCollisionBlock.EAST, connectsFenceTo(settings, blocks.get(pos.east())))
+                    .setValue(CrossCollisionBlock.SOUTH, connectsFenceTo(settings, blocks.get(pos.south())))
+                    .setValue(CrossCollisionBlock.WEST, connectsFenceTo(settings, blocks.get(pos.west())))
+                    .setValue(CrossCollisionBlock.WATERLOGGED, false);
+            }
+            resolved.put(pos, state);
+        }
+
+        blocks.clear();
+        blocks.putAll(resolved);
+    }
+
+    private static boolean connectsFenceTo(TreeSettings settings, BlockState neighbor) {
+        return neighbor != null && isWoodLike(settings, neighbor);
+    }
+
+    private static List<Direction> horizontalWoodNeighbors(TreeSettings settings, Map<BlockPos, BlockState> blocks, BlockPos pos) {
+        List<Direction> neighbors = new ArrayList<>(4);
+        for (Direction direction : HORIZONTAL) {
+            if (isWoodLike(settings, blocks.get(pos.relative(direction)))) {
+                neighbors.add(direction);
+            }
+        }
+        return neighbors;
+    }
+
+    private static Direction hangingFenceBridgeDirection(TreeSettings settings, Map<BlockPos, BlockState> blocks, BlockPos pos) {
+        BlockPos[] anchors = {pos.above(), pos.below()};
+        for (BlockPos anchor : anchors) {
+            if (!isWoodLike(settings, blocks.get(anchor))) {
+                continue;
+            }
+
+            for (Direction direction : HORIZONTAL) {
+                if (isWoodLike(settings, blocks.get(anchor.relative(direction)))) {
+                    return direction;
+                }
+            }
+        }
+
+        return null;
+    }
+
+    private static void tryAddFenceBridge(TreeSettings settings, Map<BlockPos, BlockState> blocks, Map<BlockPos, BlockState> additions, BlockPos target) {
+        BlockState existing = blocks.get(target);
+        if (existing == null || isLeaf(settings, existing)) {
+            additions.put(target, Blocks.SPRUCE_FENCE.defaultBlockState());
+        }
     }
 
     private record BranchTip(BlockPos pos, int radius, float height) {

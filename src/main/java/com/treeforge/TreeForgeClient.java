@@ -66,6 +66,6 @@ public final class TreeForgeClient implements ClientModInitializer {
                 openEditor();
             }
         });
-        LevelRenderEvents.AFTER_TRANSLUCENT_TERRAIN.register(TreePreviewRenderer::render);
+        LevelRenderEvents.COLLECT_SUBMITS.register(TreePreviewRenderer::render);
     }
 }

@@ -23,6 +23,7 @@ public final class TreePreviewController {
     private static BlockPos origin = BlockPos.ZERO;
     private static int rotation;
     private static boolean visible = true;
+    private static boolean originLocked;
 
     private TreePreviewController() {
     }
@@ -56,6 +57,22 @@ public final class TreePreviewController {
         client.execute(() -> message(client, message));
     }
 
+    public static boolean isOriginLocked() {
+        return originLocked;
+    }
+
+    public static void setOriginLocked(boolean locked) {
+        Minecraft client = Minecraft.getInstance();
+        if (locked) {
+            origin = resolveOriginFromCrosshair(client);
+        }
+
+        originLocked = locked;
+        Component message = Component.literal("Tree Forge preview " + (originLocked ? "locked." : "unlocked."))
+            .withStyle(originLocked ? ChatFormatting.AQUA : ChatFormatting.YELLOW);
+        client.execute(() -> message(client, message));
+    }
+
     public static BlockPos origin() {
         return origin;
     }
@@ -79,12 +96,23 @@ public final class TreePreviewController {
     }
 
     public static void updateOriginFromCrosshair() {
-        Minecraft client = Minecraft.getInstance();
-        if (client.hitResult instanceof BlockHitResult blockHit && blockHit.getType() == HitResult.Type.BLOCK) {
-            origin = blockHit.getBlockPos().relative(blockHit.getDirection());
-        } else if (client.player != null) {
-            origin = client.player.blockPosition().relative(client.player.getDirection(), 4);
+        if (originLocked) {
+            return;
         }
+
+        origin = resolveOriginFromCrosshair(Minecraft.getInstance());
+    }
+
+    private static BlockPos resolveOriginFromCrosshair(Minecraft client) {
+        if (client.hitResult instanceof BlockHitResult blockHit && blockHit.getType() == HitResult.Type.BLOCK) {
+            return blockHit.getBlockPos().relative(blockHit.getDirection());
+        }
+
+        if (client.player != null) {
+            return client.player.blockPosition().relative(client.player.getDirection(), 4);
+        }
+
+        return origin;
     }
 
     public static void savePreset() {

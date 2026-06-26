@@ -61,52 +61,60 @@ public final class TreeForgeScreen extends Screen {
             "text.treeforge.option.crown_depth", value -> apply(TreePreviewController.settings().withCrownDepth(value))));
         addRenderableWidget(new FloatSlider(rightX, y + 96, sliderWidth, 20, 0.0F, 1.0F, TreePreviewController.settings().leafPruning(),
             "text.treeforge.option.leaf_pruning", value -> apply(TreePreviewController.settings().withLeafPruning(value))));
-        addRenderableWidget(new IntSlider(rightX, y + 120, sliderWidth, 20, 0, 12, TreePreviewController.settings().leafBlobCount(),
-            "text.treeforge.option.leaf_blobs", value -> apply(TreePreviewController.settings().withLeafBlobCount(value))));
-        addRenderableWidget(new FloatSlider(rightX, y + 144, sliderWidth, 20, 0.0F, 3.0F, TreePreviewController.settings().rootFlare(),
+        addRenderableWidget(new FloatSlider(rightX, y + 120, sliderWidth, 20, 0.7F, 1.6F, TreePreviewController.settings().leafFluffiness(),
+            "text.treeforge.option.leaf_fluffiness", value -> apply(TreePreviewController.settings().withLeafFluffiness(value))));
+        addRenderableWidget(new FloatSlider(rightX, y + 144, sliderWidth, 20, 0.7F, 1.7F, TreePreviewController.settings().leafVerticalSpread(),
+            "text.treeforge.option.leaf_vertical_spread", value -> apply(TreePreviewController.settings().withLeafVerticalSpread(value))));
+        addRenderableWidget(new FloatSlider(rightX, y + 168, sliderWidth, 20, 0.0F, 3.0F, TreePreviewController.settings().rootFlare(),
             "text.treeforge.option.root_flare", value -> apply(TreePreviewController.settings().withRootFlare(value))));
 
         addRenderableWidget(Button.builder(TreePreset.TINY_BUILDER_OAK.label(), button -> applyPreset(TreePreset.TINY_BUILDER_OAK))
-            .bounds(rightX, y + 180, 56, 20)
+            .bounds(rightX, y + 204, 56, 20)
             .build());
         addRenderableWidget(Button.builder(TreePreset.CLASSIC_BUILDER_OAK.label(), button -> applyPreset(TreePreset.CLASSIC_BUILDER_OAK))
-            .bounds(rightX + 60, y + 180, 56, 20)
+            .bounds(rightX + 60, y + 204, 56, 20)
             .build());
         addRenderableWidget(Button.builder(TreePreset.LARGE_BUILDER_OAK.label(), button -> applyPreset(TreePreset.LARGE_BUILDER_OAK))
-            .bounds(rightX + 120, y + 180, 56, 20)
+            .bounds(rightX + 120, y + 204, 56, 20)
             .build());
 
         addRenderableWidget(Button.builder(Component.translatable("text.treeforge.button.reroll"), button -> TreePreviewController.reroll())
-            .bounds(rightX, y + 204, 86, 20)
-            .build());
-        addRenderableWidget(Button.builder(Component.literal("Rotate"), button -> TreePreviewController.rotate())
-            .bounds(rightX + 90, y + 204, 86, 20)
-            .build());
-        addRenderableWidget(Button.builder(Component.translatable("text.treeforge.button.save"), button -> TreePreviewController.savePreset())
             .bounds(rightX, y + 228, 86, 20)
             .build());
-        addRenderableWidget(Button.builder(Component.translatable("text.treeforge.button.place"), button -> TreePreviewController.placeInIntegratedCreativeWorld())
+        addRenderableWidget(Button.builder(Component.literal("Rotate"), button -> TreePreviewController.rotate())
             .bounds(rightX + 90, y + 228, 86, 20)
             .build());
-        addRenderableWidget(Button.builder(Component.literal(TreePreviewController.isVisible() ? "Hide Preview" : "Show Preview"), button -> {
+        addRenderableWidget(Button.builder(Component.translatable("text.treeforge.button.save"), button -> TreePreviewController.savePreset())
+            .bounds(rightX, y + 252, 86, 20)
+            .build());
+        addRenderableWidget(Button.builder(Component.translatable("text.treeforge.button.place"), button -> TreePreviewController.placeInIntegratedCreativeWorld())
+            .bounds(rightX + 90, y + 252, 86, 20)
+            .build());
+        addRenderableWidget(Button.builder(previewVisibilityLabel(), button -> {
                 TreePreviewController.setVisible(!TreePreviewController.isVisible());
-                button.setMessage(Component.literal(TreePreviewController.isVisible() ? "Hide Preview" : "Show Preview"));
+                button.setMessage(previewVisibilityLabel());
             })
-            .bounds(rightX, y + 252, 176, 20)
+            .bounds(rightX, y + 276, 86, 20)
+            .build());
+        addRenderableWidget(Button.builder(previewLockLabel(), button -> {
+                TreePreviewController.setOriginLocked(!TreePreviewController.isOriginLocked());
+                button.setMessage(previewLockLabel());
+            })
+            .bounds(rightX + 90, y + 276, 86, 20)
             .build());
         addRenderableWidget(Button.builder(Component.translatable("text.treeforge.button.done"), button -> onClose())
-            .bounds(rightX, y + 276, 176, 20)
+            .bounds(rightX, y + 300, 176, 20)
             .build());
     }
 
     @Override
     public void extractRenderState(GuiGraphicsExtractor guiGraphics, int mouseX, int mouseY, float partialTick) {
         guiGraphics.fill(6, 8, 200, 388, 0x90000000);
-        guiGraphics.fill(this.width - 194, 8, this.width - 6, 358, 0x90000000);
+        guiGraphics.fill(this.width - 194, 8, this.width - 6, 388, 0x90000000);
         super.extractRenderState(guiGraphics, mouseX, mouseY, partialTick);
         guiGraphics.textRenderer().accept(12, 14, this.title);
         guiGraphics.textRenderer().accept(this.width - 188, 14, Component.literal("Leaves / Roots"));
-        guiGraphics.textRenderer().accept(this.width - 188, 348, Component.translatable("text.treeforge.option.seed", TreePreviewController.settings().seed()));
+        guiGraphics.textRenderer().accept(this.width - 188, 368, Component.translatable("text.treeforge.option.seed", TreePreviewController.settings().seed()));
     }
 
     @Override
@@ -127,6 +135,18 @@ public final class TreeForgeScreen extends Screen {
 
     private static void apply(TreeSettings settings) {
         TreePreviewController.updateSettings(settings);
+    }
+
+    private static Component previewVisibilityLabel() {
+        return Component.translatable(TreePreviewController.isVisible()
+            ? "text.treeforge.button.hide_preview"
+            : "text.treeforge.button.show_preview");
+    }
+
+    private static Component previewLockLabel() {
+        return Component.translatable(TreePreviewController.isOriginLocked()
+            ? "text.treeforge.button.unlock_preview"
+            : "text.treeforge.button.lock_preview");
     }
 
     private void applyPreset(TreePreset preset) {

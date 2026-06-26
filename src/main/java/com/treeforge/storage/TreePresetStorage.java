@@ -60,6 +60,8 @@ public final class TreePresetStorage {
             settings.crownWidth(),
             settings.crownDepth(),
             settings.leafPruning(),
+            settings.leafFluffiness(),
+            settings.leafVerticalSpread(),
             settings.leafBlobCount(),
             settings.rootCount(),
             settings.rootLength(),
@@ -74,7 +76,7 @@ public final class TreePresetStorage {
         return fileName;
     }
 
-    private record SavedTree(String name, String style, long seed, int height, float trunkBend, int trunkThickness, float trunkTaper, float trunkLean, float trunkNoise, int branchCount, float branchDensity, float branchLength, float branchStart, float branchUpwardChance, float branchAngle, float branchDroop, float leafDensity, float canopySize, int crownWidth, float crownDepth, float leafPruning, int leafBlobCount, int rootCount, int rootLength, float rootFlare, List<SavedBlock> blocks) {
+    private record SavedTree(String name, String style, long seed, int height, float trunkBend, int trunkThickness, float trunkTaper, float trunkLean, float trunkNoise, int branchCount, float branchDensity, float branchLength, float branchStart, float branchUpwardChance, float branchAngle, float branchDroop, float leafDensity, float canopySize, int crownWidth, float crownDepth, float leafPruning, float leafFluffiness, float leafVerticalSpread, int leafBlobCount, int rootCount, int rootLength, float rootFlare, List<SavedBlock> blocks) {
     }
 
     private record SavedBlock(int x, int y, int z, String block) {
