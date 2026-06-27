@@ -4,6 +4,7 @@ import com.treeforge.generation.GeneratedTree;
 import com.treeforge.generation.TreeGenerator;
 import com.treeforge.generation.TreePreset;
 import com.treeforge.generation.TreeSettings;
+import com.treeforge.storage.TreePreviewStateStorage;
 import com.treeforge.storage.TreePresetStorage;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
@@ -22,7 +23,7 @@ public final class TreePreviewController {
     private static GeneratedTree tree;
     private static BlockPos origin = BlockPos.ZERO;
     private static int rotation;
-    private static boolean visible = true;
+    private static boolean visible;
     private static boolean originLocked;
 
     private TreePreviewController() {
@@ -30,6 +31,12 @@ public final class TreePreviewController {
 
     public static void initialize(TreeGenerator treeGenerator) {
         generator = treeGenerator;
+        TreePreviewStateStorage.PreviewState state = TreePreviewStateStorage.load(settings);
+        visible = state.visible();
+        originLocked = state.originLocked();
+        origin = state.origin();
+        rotation = state.rotation();
+        settings = state.settings();
         regenerate(settings.seed());
     }
 
@@ -51,6 +58,7 @@ public final class TreePreviewController {
 
     public static void setVisible(boolean newVisible) {
         visible = newVisible;
+        persistState();
         Minecraft client = Minecraft.getInstance();
         Component message = Component.literal("Tree Forge preview " + (visible ? "shown." : "hidden."))
             .withStyle(visible ? ChatFormatting.GREEN : ChatFormatting.YELLOW);
@@ -68,6 +76,7 @@ public final class TreePreviewController {
         }
 
         originLocked = locked;
+        persistState();
         Component message = Component.literal("Tree Forge preview " + (originLocked ? "locked." : "unlocked."))
             .withStyle(originLocked ? ChatFormatting.AQUA : ChatFormatting.YELLOW);
         client.execute(() -> message(client, message));
@@ -80,11 +89,11 @@ public final class TreePreviewController {
     public static void updateSettings(TreeSettings newSettings) {
         settings = newSettings;
         regenerate(newSettings.seed());
+        persistState();
     }
 
     public static void applyPreset(TreePreset preset) {
         updateSettings(preset.settingsWithFreshSeed());
-        visible = true;
     }
 
     public static void reroll() {
@@ -93,6 +102,7 @@ public final class TreePreviewController {
 
     public static void rotate() {
         rotation = Math.floorMod(rotation + 1, 4);
+        persistState();
     }
 
     public static void updateOriginFromCrosshair() {
@@ -153,6 +163,14 @@ public final class TreePreviewController {
         if (generator != null) {
             tree = generator.generate(settings, seed);
         }
+    }
+
+    public static void saveState() {
+        persistState();
+    }
+
+    private static void persistState() {
+        TreePreviewStateStorage.save(visible, originLocked, origin, rotation, settings);
     }
 
     private static void message(Minecraft client, Component message) {
